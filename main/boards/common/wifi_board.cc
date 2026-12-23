@@ -1,5 +1,4 @@
 #include "wifi_board.h"
-#include "portal_settings.h"
 
 #include "display.h"
 #include "application.h"
@@ -18,6 +17,7 @@
 #include <wifi_manager.h>
 #include <wifi_station.h>
 #include <ssid_manager.h>
+#include "afsk_demod.h"
 #ifdef CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
 #include "blufi.h"
 #endif
@@ -57,8 +57,6 @@ void WifiBoard::StartNetwork() {
     WifiManagerConfig config;
     config.ssid_prefix = "Xiaozhi";
     config.language = Lang::CODE;
-    config.advanced_groups = MakeXiaozhiPortalSettings();
-
     // Set a DHCP hostname so the router shows a friendly name instead of "espressif".
     // Uses the same "<prefix>-<last 2 MAC bytes>" scheme as the config AP SSID.
     uint8_t mac[6];
@@ -190,6 +188,21 @@ void WifiBoard::StartWifiConfigMode() {
     // initialize esp-blufi protocol
     blufi.init();
 #endif
+#if CONFIG_USE_ACOUSTIC_WIFI_PROVISIONING
+    // Start acoustic provisioning task
+    auto codec = Board::GetInstance().GetAudioCodec();
+    int channel = codec ? codec->input_channels() : 1;
+    ESP_LOGI(TAG, "Starting acoustic WiFi provisioning, channels: %d", channel);
+
+    xTaskCreate([](void* arg) {
+        auto ch = reinterpret_cast<intptr_t>(arg);
+        auto& app = Application::GetInstance();
+        auto& wifi = WifiManager::GetInstance();
+        auto disp = Board::GetInstance().GetDisplay();
+        audio_wifi_config::ReceiveWifiCredentialsFromAudio(&app, &wifi, disp, ch);
+        vTaskDelete(NULL);
+    }, "acoustic_wifi", 4096, reinterpret_cast<void*>(channel), 2, NULL);
+#endif
 }
 
 void WifiBoard::EnterWifiConfigMode() {
@@ -199,8 +212,7 @@ void WifiBoard::EnterWifiConfigMode() {
     auto& app = Application::GetInstance();
     auto state = app.GetDeviceState();
 
-    if (state == kDeviceStateSpeaking || state == kDeviceStateNotifying ||
-        state == kDeviceStateListening || state == kDeviceStateIdle) {
+    if (state == kDeviceStateSpeaking || state == kDeviceStateListening || state == kDeviceStateIdle) {
         // Reset protocol (close audio channel, reset protocol)
         Application::GetInstance().ResetProtocol();
 
@@ -266,7 +278,6 @@ std::string WifiBoard::GetBoardJson() {
     auto& wifi = WifiManager::GetInstance();
     std::string json = R"({"type":")" + std::string(BOARD_TYPE) + R"(",)";
     json += R"("name":")" + std::string(BOARD_NAME) + R"(",)";
-    json += R"("manufacturer":")" + std::string(BOARD_MANUFACTURER) + R"(",)";
 
     if (!wifi.IsConfigMode()) {
         json += R"("ssid":")" + wifi.GetSsid() + R"(",)";
@@ -346,8 +357,6 @@ std::string WifiBoard::GetDeviceStatusJson() {
         cJSON_AddNumberToObject(chip, "temperature", temp);
         cJSON_AddItemToObject(root, "chip", chip);
     }
-
-    AddSystemStatus(root);
 
     auto str = cJSON_PrintUnformatted(root);
     std::string result(str);
