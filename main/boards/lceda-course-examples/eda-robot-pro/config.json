@@ -1,6 +1,5 @@
 {
     "manufacturer": "lceda-course-examples",
-    "type": "eda-robot-pro",
     "target": "esp32s3",
     "builds": [
         {

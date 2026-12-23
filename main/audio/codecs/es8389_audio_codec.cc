@@ -6,19 +6,13 @@ static const char TAG[] = "Es8389AudioCodec";
 
 Es8389AudioCodec::Es8389AudioCodec(void* i2c_master_handle, i2c_port_t i2c_port, int input_sample_rate, int output_sample_rate,
     gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din,
-    gpio_num_t pa_pin, uint8_t es8389_addr, bool use_mclk, int input_channels, int output_channels,
-    bool input_reference, float input_gain) {
+    gpio_num_t pa_pin, uint8_t es8389_addr, bool use_mclk) {
     duplex_ = true; // 是否双工
-    input_reference_ = input_reference; // 是否使用参考输入，实现回声消除
-    input_channels_ = input_channels; // 输入通道数
-    if(input_reference_) { // the reference in the right capture channel comes from the ES8389's internal DAC loopback
-        input_channels_ += 1;
-    }
-    assert(input_channels_ <= 2); 
-    output_channels_ = output_channels; // 输出通道数
+    input_reference_ = false; // 是否使用参考输入，实现回声消除
+    input_channels_ = 1; // 输入通道数
     input_sample_rate_ = input_sample_rate;
     output_sample_rate_ = output_sample_rate;
-    input_gain_ = input_gain;
+    input_gain_ = 40;
     pa_pin_ = pa_pin;
     CreateDuplexChannels(mclk, bclk, ws, dout, din);
 
@@ -105,10 +99,10 @@ void Es8389AudioCodec::CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gp
         .clk_cfg = {
             .sample_rate_hz = (uint32_t)output_sample_rate_,
             .clk_src = I2S_CLK_SRC_DEFAULT,
-#if SOC_I2S_HW_VERSION_2
-            .ext_clk_freq_hz = 0,
-#endif
             .mclk_multiple = I2S_MCLK_MULTIPLE_256,
+#ifdef   I2S_HW_VERSION_2    
+                .ext_clk_freq_hz = 0,
+#endif
         },
         .slot_cfg = {
             .data_bit_width = I2S_DATA_BIT_WIDTH_16BIT,
@@ -156,14 +150,11 @@ void Es8389AudioCodec::EnableInput(bool enable) {
     if (enable) {
         esp_codec_dev_sample_info_t fs = {
             .bits_per_sample = 16,
-            .channel = (uint8_t)input_channels_,
-            .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0),
+            .channel = 1,
+            .channel_mask = 0,
             .sample_rate = (uint32_t)input_sample_rate_,
             .mclk_multiple = 0,
         };
-        if(input_channels_ == 2) {
-            fs.channel_mask |= ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1);
-        }
         ESP_ERROR_CHECK(esp_codec_dev_open(input_dev_, &fs));
         ESP_ERROR_CHECK(esp_codec_dev_set_in_gain(input_dev_, input_gain_));
     } else {
@@ -179,10 +170,10 @@ void Es8389AudioCodec::EnableOutput(bool enable) {
     }
     if (enable) {
         if (!output_device_opened_) {
-            // 播放 16bit，声道数跟随 output_channels_
+            // Play 16bit 1 channel
             esp_codec_dev_sample_info_t fs = {
                 .bits_per_sample = 16,
-                .channel = (uint8_t)output_channels_,
+                .channel = 1,
                 .channel_mask = 0,
                 .sample_rate = (uint32_t)output_sample_rate_,
                 .mclk_multiple = 0,
@@ -220,20 +211,7 @@ int Es8389AudioCodec::Read(int16_t* dest, int samples) {
 
 int Es8389AudioCodec::Write(const int16_t* data, int samples) {
     if (output_enabled_) {
-        if (output_channels_ > 1) {
-            // xiaozhi 全链路产出单声道 PCM；双声道输出时复制到 L/R 两路，
-            // 否则样本数不匹配会导致 I2S 欠载/杂音。
-            std::vector<int16_t> stereo(static_cast<size_t>(samples) * output_channels_);
-            for (int i = 0; i < samples; ++i) {
-                for (int c = 0; c < output_channels_; ++c) {
-                    stereo[static_cast<size_t>(i) * output_channels_ + c] = data[i];
-                }
-            }
-            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_write(
-                output_dev_, stereo.data(), stereo.size() * sizeof(int16_t)));
-        } else {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_write(output_dev_, (void*)data, samples * sizeof(int16_t)));
-        }
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_write(output_dev_, (void*)data, samples * sizeof(int16_t)));
     }
     return samples;
 }

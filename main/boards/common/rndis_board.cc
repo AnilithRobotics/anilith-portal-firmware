@@ -183,7 +183,6 @@ std::string RndisBoard::GetBoardJson() {
  
     std::string json = R"({"type":")" + std::string(BOARD_TYPE) + R"(",)";
     json += R"("name":")" + std::string(BOARD_NAME) + R"(",)";
-    json += R"("manufacturer":")" + std::string(BOARD_MANUFACTURER) + R"(",)";
 
     json += R"("mac":")" + SystemInfo::GetMacAddress() + R"("})";
     return json;
@@ -238,8 +237,6 @@ std::string RndisBoard::GetDeviceStatusJson() {
         cJSON_AddNumberToObject(chip, "temperature", temp);
         cJSON_AddItemToObject(root, "chip", chip);
     }
-
-    AddSystemStatus(root);
 
     auto str = cJSON_PrintUnformatted(root);
     std::string result(str);

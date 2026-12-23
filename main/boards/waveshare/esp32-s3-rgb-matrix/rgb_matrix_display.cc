@@ -329,13 +329,13 @@ void CustomMatrixDisplay::SetEmojiCollection(std::shared_ptr<EmojiCollection> co
     emoji_collection_ = std::move(collection);
 }
 
-bool CustomMatrixDisplay::SetEmotion(const char* emotion) {
+void CustomMatrixDisplay::SetEmotion(const char* emotion) {
     DisplayLockGuard lock(this);
 
     if (emotion == nullptr) {
         SetObjectVisible(emoji_image_, false);
         SetObjectVisible(emotion_icon_label_, false);
-        return false;
+        return;
     }
 
     // 尝试获取表情图片
@@ -346,23 +346,20 @@ bool CustomMatrixDisplay::SetEmotion(const char* emotion) {
 
     if (emoji_lvgl_image != nullptr) {
         if (emoji_image_ == nullptr) {
-            return false;
+            return;
         }
         lv_image_set_src(emoji_image_, emoji_lvgl_image->image_dsc());
         SetObjectVisible(emoji_image_, true);
         SetObjectVisible(emotion_icon_label_, false);
-        return true;
+        return;
     }
 
     SetObjectVisible(emoji_image_, false);
     if (emotion_icon_label_ == nullptr) {
-        return false;
+        return;
     }
     lv_label_set_text(emotion_icon_label_, MATERIAL_SYMBOLS_ROBOT_2);
     SetObjectVisible(emotion_icon_label_, true);
-    // The built-in icon fulfils an explicit robot_2 request. For other missing emotions it
-    // is only a placeholder, so callers can still try a fallback.
-    return strcmp(emotion, "robot_2") == 0;
 }
 
 void CustomMatrixDisplay::SetChatMessage(const char* role, const char* content) {

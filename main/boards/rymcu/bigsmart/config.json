@@ -1,10 +1,9 @@
 {
     "manufacturer": "rymcu",
-    "type": "bigsmart",
     "target": "esp32s3",
     "builds": [
         {
-            "name": "rymcu-bigsmart",
+            "name": "bigsmart",
             "sdkconfig_append": [
                 "CONFIG_USE_DEVICE_AEC=y"
             ]
